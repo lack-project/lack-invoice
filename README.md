@@ -166,3 +166,63 @@ Die alten Format-Hilfsklassen bleiben für explizite Legacy-Verwendung im
 Paket; dafür ist `fpdf/fpdf` gesondert zu installieren. Für das Logo
 werden nur lokale PNG-, JPEG- und GIF-Dateien verwendet, keine
 Netzwerkressourcen.
+
+## 6. PHP-Beispiele und eigene Schriftarten
+
+Nach `composer install` im Repository-Hauptverzeichnis ausführen:
+
+```bash
+php examples/01-generate-invoice.php
+php examples/01-generate-invoice.php pdf
+php examples/01-generate-invoice.php xrechnung
+```
+
+Die Beispiele schreiben mit fiktiven Stammdaten `example-invoice-zugferd.pdf`,
+`example-invoice-pdf.pdf` bzw. `example-invoice-xrechnung.xml` in das aktuelle
+Arbeitsverzeichnis. Die Rechnung enthält eine Einzelleistung (450 EUR) und
+jährliches Hosting (240 EUR); Gesamtbetrag 821,10 EUR brutto. Bestehende
+Dateien mit diesen Namen werden ersetzt.
+
+Ohne weitere Konfiguration wird DejaVu Sans verwendet. Für eine eigene
+Schriftfamilie werden lokale statische TrueType-Dateien (.ttf) benötigt.
+Das zweite Beispiel lädt die mehrseitige Demo und konfiguriert die Fonts:
+
+```bash
+php examples/02-custom-fonts.php /path/to/Regular.ttf /path/to/Bold.ttf
+```
+
+Ergebnis: `example-invoice-custom-fonts.pdf` im aktuellen Arbeitsverzeichnis.
+Optional können als drittes und viertes Argument die kursiven und fett-kursiven
+TTF-Dateien angegeben werden. Die Pfade müssen tatsächlich existieren.
+
+Dieselbe Konfiguration ist in `inv_layout.yml` möglich:
+
+```yaml
+fontRegular: ./fonts/Corporate-Regular.ttf
+fontBold: ./fonts/Corporate-Bold.ttf
+fontItalic: ./fonts/Corporate-Italic.ttf
+fontBoldItalic: ./fonts/Corporate-BoldItalic.ttf
+```
+
+Normal- und Fettschnitt sind bei eigenen Fonts erforderlich; fehlen die
+optionalen kursiven Varianten, wird der jeweilige gerade Schnitt verwendet.
+Relative Pfade beziehen sich auf das aktuelle Arbeitsverzeichnis. Es sind
+keine Änderungen in `vendor/` oder zusätzliche Composer-Pakete nötig.
+Dompdf verwendet für eigene Fonts einen privaten temporären Cache, der nach
+der Ausgabe entfernt wird. Verwende nur Schriftdateien aus vertrauenswürdigen
+Quellen, deren Lizenz die PDF-Einbettung erlaubt und die alle benötigten
+Zeichen enthalten. WOFF, OTF-CFF und variable Fonts werden nicht unterstützt.
+
+Die tatsächliche Einbettung kann mit Poppler überprüft werden:
+
+```bash
+pdffonts example-invoice-custom-fonts.pdf
+pdfdetach -list example-invoice-custom-fonts.pdf
+```
+
+Bei allen verwendeten Schriften muss `emb` auf `yes` stehen. Der erwartete
+XML-Anhang heißt `factur-x.xml`. Eine vollständige PDF/A- und
+ZUGFeRD-Validierung bleibt zusätzlich erforderlich.
+
+Die kompakte API-Anleitung für AI-Agenten steht in
+[.ai-usage-info.md](.ai-usage-info.md).

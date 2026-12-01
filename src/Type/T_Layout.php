@@ -14,6 +14,53 @@ class T_Layout
     public string $logoUrl = "";
 
     /**
+     * Optionaler lokaler Pfad zu einer statischen TrueType-Datei (.ttf) für
+     * den normalen Schriftschnitt der gesamten PDF-Rechnung/des Angebots.
+     * Absolut oder relativ zum Arbeitsverzeichnis; keine URLs, WOFF-Dateien
+     * oder variablen Fonts. Standard null = DejaVu Sans. Bei eigener Schrift
+     * ist fontBold ebenfalls erforderlich. Nur Fonts mit Einbettungsrecht
+     * und ausreichender Zeichenabdeckung (z. B. Umlaute, Euro) verwenden.
+     * Für PDF/A müssen die verwendeten Fonts eingebettet sein.
+     * Rein visuelle Einstellung, ohne Auswirkung auf die Rechnungs-XML.
+     * Beispiel: ./fonts/Corporate-Regular.ttf.
+     *
+     * @var string|null
+     */
+    public ?string $fontRegular = null;
+
+    /**
+     * Lokaler Pfad zum statischen fetten TrueType-Schriftschnitt (.ttf).
+     * Pflicht, wenn fontRegular gesetzt ist; sonst null. Gleiche
+     * Schriftfamilie und Einbettungsrechte wie bei fontRegular.
+     * Wird für hervorgehobene Rechnungsnummer, Positionstitel und Summen
+     * verwendet. Beispiel: ./fonts/Corporate-Bold.ttf.
+     *
+     * @var string|null
+     */
+    public ?string $fontBold = null;
+
+    /**
+     * Optionaler lokaler Pfad zum statischen kursiven TrueType-Schriftschnitt
+     * (.ttf) derselben Schriftfamilie, nur zusammen mit fontRegular/fontBold.
+     * Standard null: Der normale Schriftschnitt wird auch für kursive
+     * Texte verwendet (keine künstliche Schrägstellung).
+     * Beispiel: ./fonts/Corporate-Italic.ttf.
+     *
+     * @var string|null
+     */
+    public ?string $fontItalic = null;
+
+    /**
+     * Optionaler lokaler Pfad zum statischen fett-kursiven TrueType-Schnitt
+     * (.ttf) derselben Schriftfamilie, nur mit fontRegular/fontBold.
+     * Standard null: Der fette Schnitt wird auch für fett-kursive
+     * Texte verwendet. Beispiel: ./fonts/Corporate-BoldItalic.ttf.
+     *
+     * @var string|null
+     */
+    public ?string $fontBoldItalic = null;
+
+    /**
      * Optionale erste Fußzeilenspalte als mehrzeiliger UTF-8-Klartext,
      * z. B. Telefon oder Handelsregister. Standard leer. Pflichtstammdaten
      * werden separat aus den strukturierten Verkäuferfeldern ausgegeben.

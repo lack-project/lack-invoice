@@ -6,6 +6,7 @@ use DOMElement;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Lack\Invoice\EInvoice\EInvoiceGenerator;
+use Lack\Invoice\Helper\InvoiceFonts;
 use Lack\Invoice\Helper\InvoicePagination;
 use Lack\Invoice\Helper\InvoiceTotals;
 use Lack\Invoice\Type\T_Customer;
@@ -52,7 +53,9 @@ class InvoiceSheet
      *        null für ein normales PDF. Mit XML wird PDF/A-3b aktiviert.
      * @return string Binärer PDF-Inhalt.
      * @throws RuntimeException Wenn eine unteilbare Position nicht auf eine
-     *         Seite passt oder die finalen Umbrüche vom ermittelten Layout abweichen.
+     *         Seite passt, die finalen Umbrüche abweichen oder eine Schrift
+     *         nicht registriert werden kann.
+     * @throws \InvalidArgumentException Bei ungültiger Font-Konfiguration.
      * @see InvoicePagination::paginate()
      * Beispiel: $pdf = $sheet->render();
      */
@@ -61,12 +64,28 @@ class InvoiceSheet
         if ($this->offer && $xml !== null) {
             throw new \InvalidArgumentException('E-invoices cannot be attached to offers.');
         }
+        $fontConfig = new InvoiceFonts($this->layout);
+        try {
+            return $this->renderWithFonts($xml, $fontConfig);
+        } finally {
+            $fontConfig->close();
+        }
+    }
+
+    private function renderWithFonts(?string $xml, InvoiceFonts $fontConfig): string
+    {
         $pdfA = $xml !== null;
+        $fontFamily = $fontConfig->family;
 
         // Jede Kandidatenseite enthält bereits den benötigten Übertrag oder Endbetrag.
-        $pages = InvoicePagination::paginate($this->totals->lines, function (array $page) use ($pdfA): bool {
+        $pages = InvoicePagination::paginate($this->totals->lines, function (array $page) use ($pdfA, $fontConfig, $fontFamily): bool {
             $markers = [];
-            $pdf = $this->renderPdf($this->document([$page], false, $pdfA), $pdfA, $markers);
+            $pdf = $this->renderPdf(
+                $this->document([$page], false, $pdfA, $fontFamily),
+                $pdfA,
+                $markers,
+                $fontConfig,
+            );
 
             return $pdf->getCanvas()->get_page_count() === 1 && $this->pageFits($page, $markers, 1);
         });
@@ -74,7 +93,12 @@ class InvoiceSheet
         // Das endgültige Layout inklusive Anlagen wird erneut auf die tatsächlichen
         // Seitenzuordnungen geprüft; bei Abweichungen kein falsches PDF ausgeben.
         $markers = [];
-        $pdf = $this->renderPdf($this->document($pages, true, $pdfA), $pdfA, $markers);
+        $pdf = $this->renderPdf(
+            $this->document($pages, true, $pdfA, $fontFamily),
+            $pdfA,
+            $markers,
+            $fontConfig,
+        );
         foreach ($pages as $page) {
             if (!$this->pageFits($page, $markers, $page['number'])) {
                 throw new RuntimeException("Invoice layout changed on page {$page['number']} during final rendering.");
@@ -84,8 +108,8 @@ class InvoiceSheet
         $canvas = $pdf->getCanvas();
         $canvas->add_info('Title', $this->documentTitle() . ' ' . $this->invoice->invoiceId);
         $canvas->add_info('Author', $this->layout->sellerName);
-        $canvas->page_script(static function ($number, $count, $canvas, $fonts): void {
-            $font = $fonts->getFont('DejaVu Sans', 'normal');
+        $canvas->page_script(static function ($number, $count, $canvas, $fonts) use ($fontFamily): void {
+            $font = $fonts->getFont($fontFamily, 'normal');
             $label = "Seite $number von $count";
             $width = $fonts->getTextWidth($label, $font, 8);
             $canvas->text(
@@ -101,8 +125,13 @@ class InvoiceSheet
         return $xml === null ? $pdf->output() : EInvoiceGenerator::embed($pdf, $xml);
     }
 
-    private function renderPdf(string $html, bool $pdfA, array &$markers): Dompdf
-    {
+    private function renderPdf(
+        string $html,
+        bool $pdfA,
+        array &$markers,
+        InvoiceFonts $fontConfig,
+    ): Dompdf {
+
         $options = new Options([
             'defaultFont' => 'DejaVu Sans',
             'pdfBackend' => 'CPDF',
@@ -112,8 +141,10 @@ class InvoiceSheet
             'isFontSubsettingEnabled' => true,
             'isPdfAEnabled' => $pdfA,
         ]);
+        $fontConfig->configure($options);
         $pdf = new Dompdf($options);
         $pdf->setPaper('A4');
+        $fontConfig->register($pdf);
         $pdf->setCallbacks([
             [
                 'event' => 'end_frame',
@@ -152,10 +183,13 @@ class InvoiceSheet
         return true;
     }
 
-    private function document(array $pages, bool $withAttachments, bool $zugferd): string
+    private function document(array $pages, bool $withAttachments, bool $zugferd, string $fontFamily): string
     {
+        // Derselbe registrierte Font muss in Messung und Endrendering gelten.
+        $fontStyle = $fontFamily === 'DejaVu Sans' ? ''
+            : 'body { font-family: "' . $fontFamily . '", "DejaVu Sans", sans-serif; }';
         $html = '<!doctype html><html lang="de"><head><meta charset="UTF-8"><style>'
-            . self::styles() . '</style></head><body>' . $this->header($zugferd) . $this->footer();
+            . self::styles() . $fontStyle . '</style></head><body>' . $this->header($zugferd) . $this->footer();
 
         foreach ($pages as $index => $page) {
             $html .= '<div class="' . ($index === 0 ? 'page' : 'page new-page') . '">'
