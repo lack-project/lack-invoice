@@ -128,9 +128,9 @@ final class EInvoiceGenerator
 
         $agreement = self::element($position, 'SpecifiedLineTradeAgreement');
         $price = self::element($agreement, 'NetPriceProductTradePrice');
-        self::element($price, 'ChargeAmount', number_format($item->unit_price_net, 2, '.', ''));
+        self::element($price, 'ChargeAmount', number_format(abs($item->unit_price_net), 2, '.', ''));
         $delivery = self::element($position, 'SpecifiedLineTradeDelivery');
-        self::element($delivery, 'BilledQuantity', number_format($item->quantity, 2, '.', ''), [
+        self::element($delivery, 'BilledQuantity', number_format($item->unit_price_net < 0 ? -$item->quantity : $item->quantity, 2, '.', ''), [
             'unitCode' => $item->unitCode,
         ]);
 
@@ -269,7 +269,7 @@ final class EInvoiceGenerator
 
     private static function amount(int $cents): string
     {
-        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+        return ($cents < 0 ? '-' : '') . abs(intdiv($cents, 100)) . '.' . str_pad((string) abs($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 
     private static function optional(DOMElement $parent, string $name, ?string $value): void

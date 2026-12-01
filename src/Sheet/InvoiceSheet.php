@@ -245,7 +245,7 @@ class InvoiceSheet
     {
         $item = $line['item'];
         $units = [
-            'LS' => 'pausch.', 'C62' => 'Stk.', 'H87' => 'Stk.', 'HUR' => 'Std.',
+            'LS' => 'x', 'C62' => 'Stk.', 'H87' => 'Stk.', 'HUR' => 'Std.',
             'DAY' => 'Tage', 'MON' => 'Mon.', 'ANN' => 'Jahre',
         ];
         $quantity = rtrim(rtrim(number_format($item->quantity, 2, ',', '.'), '0'), ',');

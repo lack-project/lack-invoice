@@ -114,6 +114,6 @@ final class InvoiceDates
         $first = $start->format($format);
         $last = $end->format($format);
 
-        return 'Leistungszeitraum' . $advance . ': ' . $first . ($first === $last ? '' : ' – ' . $last);
+        return 'Zeitraum: ' . $first . ($first === $last ? '' : ' – ' . $last);
     }
 }

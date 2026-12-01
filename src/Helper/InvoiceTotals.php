@@ -58,6 +58,7 @@ final class InvoiceTotals
         $lines = [];
         $groups = [];
         $net = 0;
+        $absoluteNet = 0;
         foreach ($invoice->items as $index => $item) {
             if (!$item instanceof T_Invoice_Item) {
                 throw new InvalidArgumentException("items[$index]: expected T_Invoice_Item.");
@@ -73,7 +74,8 @@ final class InvoiceTotals
                 'label' => InvoiceDates::label($period, $this->issueDate),
             ];
             $net += $lineNet;
-            if ($net > intdiv(PHP_INT_MAX, 1000)) {
+            $absoluteNet += abs($lineNet);
+            if ($absoluteNet > intdiv(PHP_INT_MAX, 1000)) {
                 throw new InvalidArgumentException('Invoice net amount exceeds the supported range.');
             }
             $groups[$item->vat]['net'] = ($groups[$item->vat]['net'] ?? 0) + $lineNet;
@@ -83,7 +85,7 @@ final class InvoiceTotals
         ksort($groups);
         $tax = 0;
         foreach ($groups as $rate => &$group) {
-            $group['tax'] = intdiv($group['net'] * $rate + 50, 100);
+            $group['tax'] = self::roundHundredths($group['net'] * $rate);
             $tax += $group['tax'];
         }
         unset($group);
@@ -102,24 +104,36 @@ final class InvoiceTotals
             throw new InvalidArgumentException("Position $number: unit_price_net is required.");
         }
         if ($item->vatCategory !== 'S' || $item->vatExemptionReason !== false || !in_array($item->vat, [7, 19], true)) {
-            throw new InvalidArgumentException("Position $number: only category S with 7% or 19% VAT is supported.");
+            throw new InvalidArgumentException(sprintf(
+                'Position %d: Invalid VAT data: vat=%s, vatCategory=%s, vatExemptionReason=%s. Expected vat=7 or 19, vatCategory="S", vatExemptionReason=false (boolean).',
+                $number,
+                var_export($item->vat, true),
+                json_encode($item->vatCategory, JSON_INVALID_UTF8_SUBSTITUTE),
+                json_encode($item->vatExemptionReason, JSON_INVALID_UTF8_SUBSTITUTE),
+            ));
         }
         if (!in_array($item->unitCode, ['LS', 'C62', 'H87', 'HUR', 'DAY', 'MON', 'ANN'], true)) {
             throw new InvalidArgumentException("Position $number: unsupported unitCode.");
         }
 
-        $price = self::hundredths($item->unit_price_net, "Position $number: unit_price_net");
+        $price = self::hundredths($item->unit_price_net, "Position $number: unit_price_net", allowNegative: true);
         $quantity = self::hundredths($item->quantity, "Position $number: quantity");
-        if ($quantity <= 0 || $price > intdiv(PHP_INT_MAX - 50, $quantity)) {
+        if ($quantity <= 0 || abs($price) > intdiv(PHP_INT_MAX - 50, $quantity)) {
             throw new InvalidArgumentException("Position $number: invalid quantity or amount outside supported range.");
         }
-        return intdiv($price * $quantity + 50, 100);
+        return self::roundHundredths($price * $quantity);
     }
 
-    private static function hundredths(float $value, string $field): int
+    private static function roundHundredths(int $value): int
     {
-        if (!is_finite($value) || $value < 0 || $value > 999999999.99 || abs($value - round($value, 2)) > 0.0000001) {
-            throw new InvalidArgumentException("$field: expected a nonnegative amount with at most two decimal places.");
+        return $value < 0 ? -intdiv(-$value + 50, 100) : intdiv($value + 50, 100);
+    }
+
+    private static function hundredths(float $value, string $field, bool $allowNegative = false): int
+    {
+        if (!is_finite($value) || (!$allowNegative && $value < 0) || abs($value) > 999999999.99 || abs($value - round($value, 2)) > 0.0000001) {
+            $amount = $allowNegative ? 'an amount' : 'a nonnegative amount';
+            throw new InvalidArgumentException("$field: expected $amount within the supported range with at most two decimal places.");
         }
         return (int) round($value * 100);
     }
