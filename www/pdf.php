@@ -1,24 +1,19 @@
 <?php
 
 namespace Demo;
-use Lack\Invoice\Format\ColumnFpdf;
-use Lack\Invoice\Sheet\InvoiceSheet;
 
-require __DIR__ . "/../vendor/autoload.php";
+use Lack\Invoice\InvoiceFacet;
+use Lack\Invoice\Type\T_Customer;
+use Lack\Invoice\Type\T_Invoice;
+use Lack\Invoice\Type\T_Layout;
 
-$p = new InvoiceSheet();
-$p->setHeaderImage("leuffen-logo-header-big.png", 30, 10);
-$p->printBorders = false;
-$p->SetFont("Arial");
-$p->AddPage();
-$p->printAddress();
-$p->printInvoiceHeader();
+require __DIR__ . '/../vendor/autoload.php';
 
-$p->printItemHeader();
-$p->printItemLine("Webdesign Paket A", 375, 1, "Das Paket ist \nMultiline fähig");
-$p->printItemLine("Webdesign Paket A", 375, 1, "Das Paket ist \nMultiline fähig");
-$p->printTotals(1234, 19);
-$p->Output('', '', true);
+$layout = phore_file(__DIR__ . '/../demo/inv_layout.yml')->get_yaml(T_Layout::class);
+$layout->logoUrl = __DIR__ . '/leu-logo.png';
+$customer = phore_file(__DIR__ . '/../demo/K001/customer.yml')->get_yaml(T_Customer::class);
+$invoice = phore_file(__DIR__ . '/../demo/K001/X-10001.yml')->get_yaml(T_Invoice::class);
 
-
-
+$pdf = (new InvoiceFacet($layout, $customer, $invoice))->generate();
+header('Content-Type: application/pdf');
+echo $pdf;

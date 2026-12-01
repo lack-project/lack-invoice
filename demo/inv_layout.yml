@@ -1,10 +1,14 @@
+# Fiktive Beispieldaten, vor einer produktiven Nutzung ersetzen.
 logoUrl: ./leu-logo.png
-footer1: |
-  Company
-  Street1
-  D-12345 City
-  +49 (0) 241 / 123456767
-
-footer2: "\n\nUst.-IdNr: DE123456777"
-
-footer3: "Sparkasse XY\n IBAN: DE28 2345 2344 2333 2344 23\nBIC: 234DEDNXXX1"
+sellerName: Muster Medien GmbH
+sellerStreet: Medienstraße 1
+sellerZip: "12345"
+sellerCity: Musterstadt
+sellerVatNumber: DE123456789
+sellerContact: Buchhaltung
+sellerPhone: "+49 123 456789"
+sellerEmail: billing@example.com
+iban: DE02120300000000202051
+footer1: ""
+footer2: ""
+footer3: Musterbank

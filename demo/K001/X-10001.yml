@@ -1,10 +1,20 @@
 invoiceId: X-10001
-invoiceDate: 04.07.2022
-dueDate: 14.07.2022
+invoiceDate: "01.12.2026"
+dueDate: "+14 days"
 items:
-  -
-    title: Standardprogrammierung
-    desc: Soundsoviele Stunden
-    vat: 19
+  - title: Standardprogrammierung
+    desc: Einrichtung und technische Optimierung
     unit_price_net: 65
     quantity: 7.5
+    unitCode: HUR
+    deliveryDate: "15.11.2026"
+  - title: Website-Hosting Jahrespauschale
+    desc: Managed Hosting inkl. Backup und SSL-Zertifikat.
+    unit_price_net: 240.00
+    periodStart: "01.2027"
+    periodEnd: "12.2027"
+  - title: Website-Betreuung
+    unit_price_net: 149.00
+attachments:
+  - |
+    Ergänzende Informationen zur Leistung.

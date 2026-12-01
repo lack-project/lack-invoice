@@ -3,31 +3,39 @@
   "description": "Create Invoices",
   "license": "MIT",
   "authors": [
-    { "name": "Matthias Leuffen", "email": "m@tth.es" }
+    {
+      "name": "Matthias Leuffen",
+      "email": "m@tth.es"
+    }
   ],
   "require": {
-    "php": ">=8.1",
+    "php": ">=8.5",
     "phore/core": "*",
     "phore/filesystem": "*",
     "phore/hydrator": "*",
-    "fpdf/fpdf": "^1.84"
+    "dompdf/dompdf": "^3.1.1",
+    "ext-dom": "*",
+    "ext-mbstring": "*"
   },
-
   "suggest": {
+    "horstoeko/invoicesuite": "Für die optionale Erzeugung von ZUGFeRD und XRechnung: composer require horstoeko/invoicesuite:0.0.49",
+    "fpdf/fpdf": "Nur für die bisherigen, nicht mehr intern verwendeten Format-Hilfsklassen."
   },
   "autoload": {
     "psr-4": {
       "Lack\\Invoice\\": "src/"
     },
-    "files": [
-    ]
+    "files": []
   },
-  "bin": ["bin/lackinvoice.php"],
+  "bin": [
+    "bin/lackinvoice.php"
+  ],
   "minimum-stability": "dev",
   "require-dev": {
     "phore/tester": "*"
   },
   "config": {
     "preferred-install": "source"
-  }
+  },
+  "prefer-stable": true
 }
