@@ -66,7 +66,7 @@ class InvoiceSheet
         // Jede Kandidatenseite enthält bereits den benötigten Übertrag oder Endbetrag.
         $pages = InvoicePagination::paginate($this->totals->lines, function (array $page) use ($pdfA): bool {
             $markers = [];
-            $pdf = $this->renderPdf($this->document([$page], false), $pdfA, $markers);
+            $pdf = $this->renderPdf($this->document([$page], false, $pdfA), $pdfA, $markers);
 
             return $pdf->getCanvas()->get_page_count() === 1 && $this->pageFits($page, $markers, 1);
         });
@@ -74,7 +74,7 @@ class InvoiceSheet
         // Das endgültige Layout inklusive Anlagen wird erneut auf die tatsächlichen
         // Seitenzuordnungen geprüft; bei Abweichungen kein falsches PDF ausgeben.
         $markers = [];
-        $pdf = $this->renderPdf($this->document($pages, true), $pdfA, $markers);
+        $pdf = $this->renderPdf($this->document($pages, true, $pdfA), $pdfA, $markers);
         foreach ($pages as $page) {
             if (!$this->pageFits($page, $markers, $page['number'])) {
                 throw new RuntimeException("Invoice layout changed on page {$page['number']} during final rendering.");
@@ -152,10 +152,10 @@ class InvoiceSheet
         return true;
     }
 
-    private function document(array $pages, bool $withAttachments): string
+    private function document(array $pages, bool $withAttachments, bool $zugferd): string
     {
         $html = '<!doctype html><html lang="de"><head><meta charset="UTF-8"><style>'
-            . self::styles() . '</style></head><body>' . $this->header() . $this->footer();
+            . self::styles() . '</style></head><body>' . $this->header($zugferd) . $this->footer();
 
         foreach ($pages as $index => $page) {
             $html .= '<div class="' . ($index === 0 ? 'page' : 'page new-page') . '">'
@@ -313,13 +313,14 @@ class InvoiceSheet
         return $this->invoice->invoiceTypeCode === '386' ? 'Vorauszahlungsrechnung' : 'Rechnung';
     }
 
-    private function header(): string
+    private function header(bool $zugferd): string
     {
         $logo = $this->logoHtml === '' ? '<strong>' . self::escape($this->layout->sellerName) . '</strong>'
             : $this->logoHtml;
 
         return '<div class="page-header"><table><tr><td class="header-logo">' . $logo
             . '</td><td class="header-title">' . self::escape($this->documentTitle())
+            . ($zugferd ? '<div class="einvoice-label">E-Rechnung · ZUGFeRD / EN 16931</div>' : '')
             . '</td></tr></table></div>';
     }
 
@@ -400,6 +401,7 @@ table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .page-header td { vertical-align: top; }
 .header-logo { width: 55%; }
 .header-title { width: 45%; padding-left: 4mm; font-size: 22pt; line-height: 1.1; font-weight: normal; word-wrap: break-word; }
+.einvoice-label { font-size: 7pt; font-weight: normal; color: #777; line-height: 1.2; margin-top: 0.5mm; }
 .page-footer { position: fixed; bottom: -29mm; left: 0; right: 0; height: 24mm; border-top: 0.25mm solid #777; padding-top: 2mm; font-size: 7.5pt; }
 .page-footer td { width: 33.33%; vertical-align: top; word-wrap: break-word; padding: 0 1mm; }
 .page-footer .footer-left { text-align: left; padding-left: 0; }
