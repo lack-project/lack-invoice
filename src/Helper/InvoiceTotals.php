@@ -116,10 +116,14 @@ final class InvoiceTotals
             throw new InvalidArgumentException("Position $number: unsupported unitCode.");
         }
 
-        $price = self::hundredths($item->unit_price_net, "Position $number: unit_price_net", allowNegative: true);
-        $quantity = self::hundredths($item->quantity, "Position $number: quantity");
-        if ($quantity <= 0 || abs($price) > intdiv(PHP_INT_MAX - 50, $quantity)) {
-            throw new InvalidArgumentException("Position $number: invalid quantity or amount outside supported range.");
+        $values = sprintf('Position %d (quantity=%s, unit_price_net=%s)', $number, var_export($item->quantity, true), var_export($item->unit_price_net, true));
+        $price = self::hundredths($item->unit_price_net, "$values: unit_price_net", allowNegative: true);
+        $quantity = self::hundredths($item->quantity, "$values: quantity");
+        if ($quantity <= 0) {
+            throw new InvalidArgumentException("$values: quantity must be greater than zero.");
+        }
+        if (abs($price) > intdiv(PHP_INT_MAX - 50, $quantity)) {
+            throw new InvalidArgumentException("$values: quantity multiplied by unit_price_net exceeds the supported calculation range.");
         }
         return self::roundHundredths($price * $quantity);
     }
