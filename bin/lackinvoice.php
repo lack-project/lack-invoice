@@ -15,10 +15,10 @@ if (file_exists(__DIR__ . '/../vendor/autoload.php')) {
 }
 
 if ($argc < 2 || $argc > 3 || ($argc === 3 && !preg_match('/^--format=(pdf|zugferd|xrechnung)$/D', $argv[2]))) {
-    fwrite(STDERR, "Usage: lackinvoice.php <invoice.yml> [--format=pdf|zugferd|xrechnung]\n");
+    fwrite(STDERR, "Usage: lackinvoice.php <invoice.yml> [--format=zugferd|pdf|xrechnung] (default: zugferd)\n");
     exit(2);
 }
-$format = $argc === 3 ? substr($argv[2], strlen('--format=')) : 'pdf';
+$format = $argc === 3 ? substr($argv[2], strlen('--format=')) : 'zugferd';
 $layout = phore_file('./inv_layout.yml')->get_yaml(T_Layout::class);
 
 $invoiceFile = phore_file($argv[1]);

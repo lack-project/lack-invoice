@@ -3,7 +3,7 @@
 Rechnungen und Angebote für inländische Agenturleistungen (insbesondere
 Einzelleistungen und Hosting), gerendert mit Dompdf. Benötigt PHP >= 8.5.
 
-## 1. PDF-Rechnung erzeugen
+## 1. ZUGFeRD-Rechnung erzeugen
 
 Im Checkout nach `composer install`:
 
@@ -12,59 +12,79 @@ cd demo
 php ../bin/lackinvoice.php K001/X-10001.yml
 ```
 
-Die Rechnung wird neben der YAML-Datei als `X-10001.pdf` geschrieben.
+Standardmäßig erzeugt die CLI ein ZUGFeRD-PDF im PDF/A-3b-Modus mit
+integrierter `factur-x.xml`. Die Rechnung wird neben der YAML-Datei
+als `X-10001.pdf` geschrieben. Es wird keine separate XML-Datei benötigt.
 Das Demo enthält fiktive Stammdaten; diese sind für produktive Rechnungen
 zu ersetzen. Das im Repository bereits vorhandene Beispiel-PDF stammt
 noch aus der FPDF-Version.
 
-In einer PHP-Anwendung (Ausschnitt nach dem Composer-Autoloading):
+In einer PHP-Anwendung (Ausschnitt nach dem Composer-Autoloading)
+bleibt `generate()` ohne Formatargument aus Kompatibilitätsgründen ein
+normales PDF. Für ZUGFeRD wird das Format explizit gewählt:
 
 ```php
 $layout = phore_file('inv_layout.yml')->get_yaml(\Lack\Invoice\Type\T_Layout::class);
 $customer = phore_file('K001/customer.yml')->get_yaml(\Lack\Invoice\Type\T_Customer::class);
 $invoice = phore_file('K001/X-10001.yml')->get_yaml(\Lack\Invoice\Type\T_Invoice::class);
 $facet = new \Lack\Invoice\InvoiceFacet($layout, $customer, $invoice);
-$bytes = $facet->generate();
+$bytes = $facet->generate(format: 'zugferd');
 ```
 
 Mit einem `PhoreFile` als erstem Parameter schreibt `generate()` direkt
 in diese Datei. Ohne Datei werden die Dokumentbytes zurückgegeben.
 `OfferFacet::generate()` erzeugt entsprechend ein Angebot als PDF.
 
-## 2. ZUGFeRD oder XRechnung aktivieren
+## 2. Ausgabeformate und Validierung
 
-Für die optionale XML-Erzeugung zusätzlich im konsumierenden Projekt
-installieren:
+Die CII-XML wird intern mit PHP DOM erzeugt. Eine zusätzliche
+Composer-Bibliothek zur XML-Erzeugung ist nicht erforderlich.
+
+Aus dem Demo-Verzeichnis:
 
 ```bash
-composer require horstoeko/invoicesuite:0.0.49
+php ../bin/lackinvoice.php K001/X-10001.yml --format=pdf
+php ../bin/lackinvoice.php K001/X-10001.yml --format=xrechnung
 ```
+
+`--format=pdf` erzeugt ausdrücklich nur ein PDF ohne XML.
+`--format=zugferd` (CLI-Standard) erzeugt das Hybrid-PDF mit dem
+Profil EN 16931. `--format=xrechnung` erzeugt eine eigenständige
+CII-XML für XRechnung 3.0 (Endung `.xml`). Beide PDF-Formate verwenden
+denselben Dateinamen; ein späterer Aufruf ersetzt die Datei.
 
 In PHP (mit dem oben aufgebauten Facet):
 
 ```php
-$hybridPdf = $facet->generate(format: 'zugferd');
+$plainPdf = $facet->generate(format: 'pdf');
 $xrechnungXml = $facet->generate(format: 'xrechnung');
 ```
 
-Oder alternativ mit dem CLI (aus dem Demo-Verzeichnis):
-
-```bash
-php ../bin/lackinvoice.php K001/X-10001.yml --format=zugferd
-php ../bin/lackinvoice.php K001/X-10001.yml --format=xrechnung
-```
-
-ZUGFeRD erzeugt ein PDF im PDF/A-3b-Modus mit `factur-x.xml`, Profil
-EN 16931. XRechnung erzeugt eine eigenständige CII-XML im Profil 3.0
-(Endung `.xml`). Der XML-Generator prüft die Pflichtdaten und das
-erzeugte XML gegen das profilspezifische XSD von InvoiceSuite.
 XRechnung benötigt zusätzlich die Verkäuferkontaktstelle mit Telefon
 und E-Mail, die Käufer-E-Mail und die Käuferreferenz (BT-10).
+Als Geschäftsprozesskennung (BT-23) wird der übliche Peppol-Billing-
+Prozess `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` gesetzt.
 
-Vor produktiver Nutzung sind zusätzlich die fachlichen Schematron-Regeln
-des aktuellen Profils (z. B. KoSIT-Validator für XRechnung) sowie das
+Die erzeugte XML wird vor der Ausgabe immer lokal gegen die
+mitgelieferten XSD-Dateien geprüft: Factur-X 1.09.2 EN 16931 für
+ZUGFeRD bzw. UN/CEFACT CII D16B für XRechnung. Herkunft und Lizenzen:
+[resources/xsd/README.md](resources/xsd/README.md).
+Bei einem XSD-Fehler wird keine neue Rechnungsdatei geschrieben.
+
+Die XML-Strukturprüfung ersetzt keine vollständige fachliche Prüfung.
+Vor produktiver Nutzung sind zusätzlich die Schematron-Regeln des
+passenden Profils (z. B. KoSIT-Validator für XRechnung) sowie das
 ZUGFeRD-PDF mit einem geeigneten Validator einschließlich veraPDF zu
 prüfen. Ein bestandenes XSD allein belegt keine vollständige Konformität.
+
+Mit Poppler lässt sich die XML-Einbettung separat kontrollieren:
+
+```bash
+pdfdetach -list K001/X-10001.pdf
+```
+
+Erwartet wird ein Anhang namens `factur-x.xml`. Eine ältere Datei kann
+nach fehlgeschlagener Generierung noch vorhanden sein.
 
 ## 3. Datenvertrag und Leistungszeitangaben
 

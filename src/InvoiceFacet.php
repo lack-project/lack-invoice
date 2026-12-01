@@ -35,8 +35,9 @@ class InvoiceFacet
      * @param PhoreFile|null $outFile Optionales Ausgabeziel. Bei null werden die
      *        erzeugten Daten zurückgegeben. Bei einem Ziel wird dieses ersetzt.
      * @param string $format 'pdf' (Standard), 'zugferd' (EN 16931 als PDF/A-3
-     *        mit XML), 'xrechnung' (CII-XML). Die beiden elektronischen Formate
-     *        benötigen horstoeko/invoicesuite:0.0.49.
+     *        mit XML), 'xrechnung' (CII-XML). Die elektronischen Formate
+     *        verwenden PHP DOM und die mitgelieferten lokalen XSD-Dateien;
+     *        keine zusätzliche Composer-Bibliothek nötig.
      * @return string Dokumentbytes bzw. leerer String bei Dateiausgabe.
      * @throws InvalidArgumentException Bei ungültigem Format oder Pflichtdaten.
      * @throws \RuntimeException Bei Rendering- oder XML-Erzeugungsfehlern.

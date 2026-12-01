@@ -2,11 +2,11 @@
 
 namespace Lack\Invoice\EInvoice;
 
+use DateTimeImmutable;
+use DOMDocument;
+use DOMElement;
 use Dompdf\Adapter\CPDF;
 use Dompdf\Dompdf;
-use horstoeko\invoicesuite\InvoiceSuiteDocumentBuilder;
-use horstoeko\invoicesuite\InvoiceSuiteSettings;
-use horstoeko\invoicesuite\validators\InvoiceSuiteXsdDocumentValidator;
 use Lack\Invoice\Helper\InvoiceTotals;
 use Lack\Invoice\Type\T_Customer;
 use Lack\Invoice\Type\T_Invoice;
@@ -16,16 +16,23 @@ use RuntimeException;
 /** @internal Erzeugt und verpackt die XML aus denselben Daten wie die PDF-Rechnung. */
 final class EInvoiceGenerator
 {
+    private const NS_RSM = 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100';
+    private const NS_RAM = 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100';
+    private const NS_UDT = 'urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100';
+    private const EN16931 = 'urn:cen.eu:en16931:2017';
+    private const XRECHNUNG = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
+    private const BUSINESS_PROCESS = 'urn:fdc:peppol.eu:2017:poacc:billing:01:1.0';
+
     /**
-     * Erzeugt CII im EN-16931- oder XRechnung-Profil und prüft das XML per XSD.
+     * Erzeugt CII für ZUGFeRD EN 16931 oder XRechnung 3.0.
      *
      * @param T_Layout $layout Verkäuferdaten.
      * @param T_Customer $customer Käuferdaten.
      * @param T_Invoice $invoice Rechnungsdaten.
      * @param InvoiceTotals $totals Aufgelöste Beträge und Leistungszeiträume.
-     * @param bool $xrechnung true für XRechnung 3.0, sonst ZUGFeRD EN 16931.
-     * @return string UTF-8-XML.
-     * @throws RuntimeException Bei fehlendem Zusatzpaket oder XML-Fehler.
+     * @param bool $xrechnung true für XRechnung, sonst ZUGFeRD EN 16931.
+     * @return string UTF-8-XML, gegen das lokale profilspezifische XSD geprüft.
+     * @throws RuntimeException Bei XML- oder XSD-Fehlern.
      * @throws \InvalidArgumentException Bei fehlenden XRechnung-Pflichtdaten.
      * @see \Lack\Invoice\InvoiceFacet::generate()
      * Beispiel: $xml = $facet->generate(format: 'xrechnung').
@@ -37,9 +44,6 @@ final class EInvoiceGenerator
         InvoiceTotals $totals,
         bool $xrechnung,
     ): string {
-        if (!class_exists(InvoiceSuiteDocumentBuilder::class)) {
-            throw new RuntimeException('Electronic invoices require composer require horstoeko/invoicesuite:0.0.49.');
-        }
         if ($xrechnung) {
             foreach ([
                 'sellerContact' => $layout->sellerContact,
@@ -52,172 +56,285 @@ final class EInvoiceGenerator
             }
         }
 
-        // Externe Änderungen der globalen Betragsgenauigkeit dürfen die
-        // Rundung zwischen XML und PDF nicht verändern.
-        $amountDecimals = InvoiceSuiteSettings::getAmountDecimals();
-        $quantityDecimals = InvoiceSuiteSettings::getQuantityDecimals();
-        $percentDecimals = InvoiceSuiteSettings::getPercentDecimals();
-        InvoiceSuiteSettings::setAmountDecimals(2);
-        InvoiceSuiteSettings::setQuantityDecimals(2);
-        InvoiceSuiteSettings::setPercentDecimals(2);
-        try {
-            $builder = self::build($layout, $customer, $invoice, $totals, $xrechnung);
-            $xml = $builder->getContent();
-            if ($xml === '' || $builder->hasErrorMessagesInMessageBag()) {
-                throw new RuntimeException('InvoiceSuite could not generate a complete electronic invoice.');
-            }
+        // Der XML-Baum wird ausschließlich mit nativen PHP-DOM-Methoden erzeugt.
+        $document = new DOMDocument('1.0', 'UTF-8');
+        $document->formatOutput = true;
+        $root = $document->createElementNS(self::NS_RSM, 'rsm:CrossIndustryInvoice');
+        $root->setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:ram', self::NS_RAM);
+        $root->setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:udt', self::NS_UDT);
+        $document->appendChild($root);
+        self::header($root, $layout, $invoice, $totals, $xrechnung);
 
-            // Das lokale XSD prüft Struktur und Datentypen; Schematron und
-            // PDF/A müssen zusätzlich in der Abnahme geprüft werden.
-            $validator = InvoiceSuiteXsdDocumentValidator::createFromContent($xml);
-            $validator->validate();
-            if ($validator->hasErrorMessagesInMessageBag() || $validator->hasInternalErrorMessagesInMessageBag()) {
-                throw new RuntimeException(
-                    'InvoiceSuite XSD validation failed for ' . ($xrechnung ? 'XRechnung' : 'ZUGFeRD')
-                    . ' (' . $validator->countErrorMessagesInMessageBag() . ' schema errors, '
-                    . $validator->countInternalErrorMessagesInMessageBag() . ' internal errors).',
-                );
-            }
-            return $xml;
-        } finally {
-            InvoiceSuiteSettings::setAmountDecimals($amountDecimals);
-            InvoiceSuiteSettings::setQuantityDecimals($quantityDecimals);
-            InvoiceSuiteSettings::setPercentDecimals($percentDecimals);
+        // CII verlangt zuerst alle Positionen, dann Agreement, Delivery und Settlement.
+        $transaction = self::element($root, 'rsm:SupplyChainTradeTransaction');
+        foreach ($totals->lines as $line) {
+            self::line($transaction, $line);
         }
+        self::parties($transaction, $layout, $customer, $invoice);
+        self::element($transaction, 'ApplicableHeaderTradeDelivery');
+        self::settlement($transaction, $layout, $invoice, $totals);
+
+        $xml = $document->saveXML();
+        if ($xml === false || $xml === '') {
+            throw new RuntimeException("Cannot serialize CII XML for invoice {$invoice->invoiceId}.");
+        }
+        self::validate($xml, $invoice->invoiceId, $xrechnung);
+
+        return $xml;
     }
 
-    private static function build(
+    private static function header(
+        DOMElement $root,
         T_Layout $layout,
-        T_Customer $customer,
         T_Invoice $invoice,
         InvoiceTotals $totals,
         bool $xrechnung,
-    ): InvoiceSuiteDocumentBuilder {
-        $builder = InvoiceSuiteDocumentBuilder::createByProviderUniqueId($xrechnung ? 'xrechnungcii' : 'zffxcomfort');
-        $builder->setDocumentNo($invoice->invoiceId);
-        $builder->setDocumentType($invoice->invoiceTypeCode);
-        $builder->setDocumentDate($totals->issueDate);
-        $builder->setDocumentCurrency($invoice->currency);
-        $reference = $invoice->refNo ?? $customer->buyerReference;
-        if ($reference !== null && $reference !== '') {
-            $builder->setDocumentBuyerReference($reference);
+    ): void {
+        $context = self::element($root, 'rsm:ExchangedDocumentContext');
+        if ($xrechnung) {
+            $process = self::element($context, 'BusinessProcessSpecifiedDocumentContextParameter');
+            self::element($process, 'ID', self::BUSINESS_PROCESS);
         }
-        $notes = array_filter([$invoice->notice, $layout->exclamationText]);
+        $guideline = self::element($context, 'GuidelineSpecifiedDocumentContextParameter');
+        self::element($guideline, 'ID', $xrechnung ? self::XRECHNUNG : self::EN16931);
+
+        $header = self::element($root, 'rsm:ExchangedDocument');
+        self::element($header, 'ID', $invoice->invoiceId);
+        self::element($header, 'TypeCode', $invoice->invoiceTypeCode);
+        self::date($header, 'IssueDateTime', $totals->issueDate);
+
+        // Ein gemeinsamer Rechnungshinweis verhindert zusätzliche BT-22-Kardinalitäten.
+        $notes = array_filter(
+            [$invoice->notice, $layout->exclamationText],
+            static fn (?string $value): bool => $value !== null && trim($value) !== '',
+        );
         if ($notes) {
-            $builder->addDocumentNote(implode("\n", $notes));
+            $note = self::element($header, 'IncludedNote');
+            self::element($note, 'Content', implode("\n", $notes));
         }
+    }
 
-        // Leistungsdaten und Nettosummen stammen aus dem gleichen Snapshot
-        // wie die sichtbaren Tabellenzeilen.
-        foreach ($totals->lines as $line) {
-            $item = $line['item'];
-            $builder->addDocumentPosition((string) $line['number']);
-            $description = trim($item->desc . "\n" . $line['label']);
-            $builder->setDocumentPositionProductDetails(
-                newProductName: $item->title,
-                newProductDescription: $description,
-            );
-            $builder->setDocumentPositionNetPrice($item->unit_price_net);
-            $builder->setDocumentPositionQuantities($item->quantity, $item->unitCode);
-            $builder->setDocumentPositionTax(
-                newTaxCategory: $item->vatCategory,
-                newTaxType: 'VAT',
-                newTaxPercent: $item->vat,
-            );
-            $builder->setDocumentPositionBillingPeriod($line['period']['start'], $line['period']['end']);
-            $builder->setDocumentPositionSummation($line['net'] / 100);
-        }
+    private static function line(DOMElement $transaction, array $line): void
+    {
+        $item = $line['item'];
+        $position = self::element($transaction, 'IncludedSupplyChainTradeLineItem');
+        $document = self::element($position, 'AssociatedDocumentLineDocument');
+        self::element($document, 'LineID', (string) $line['number']);
 
-        self::parties($builder, $layout, $customer);
-        self::settlement($builder, $layout, $invoice, $totals);
+        // Bezeichnung, Beschreibung und Leistungszeitangabe entsprechen der PDF-Zeile.
+        $product = self::element($position, 'SpecifiedTradeProduct');
+        self::element($product, 'Name', $item->title);
+        self::element($product, 'Description', trim($item->desc . "\n" . $line['label']));
 
-        return $builder;
+        $agreement = self::element($position, 'SpecifiedLineTradeAgreement');
+        $price = self::element($agreement, 'NetPriceProductTradePrice');
+        self::element($price, 'ChargeAmount', number_format($item->unit_price_net, 2, '.', ''));
+        $delivery = self::element($position, 'SpecifiedLineTradeDelivery');
+        self::element($delivery, 'BilledQuantity', number_format($item->quantity, 2, '.', ''), [
+            'unitCode' => $item->unitCode,
+        ]);
+
+        // Steuerkategorie und Beträge kommen aus der bereits validierten Positionsberechnung.
+        $settlement = self::element($position, 'SpecifiedLineTradeSettlement');
+        $tax = self::element($settlement, 'ApplicableTradeTax');
+        self::element($tax, 'TypeCode', 'VAT');
+        self::element($tax, 'CategoryCode', $item->vatCategory);
+        self::element($tax, 'RateApplicablePercent', (string) $item->vat);
+        $period = self::element($settlement, 'BillingSpecifiedPeriod');
+        self::date($period, 'StartDateTime', $line['period']['start']);
+        self::date($period, 'EndDateTime', $line['period']['end']);
+        $sum = self::element($settlement, 'SpecifiedTradeSettlementLineMonetarySummation');
+        self::element($sum, 'LineTotalAmount', self::amount($line['net']));
     }
 
     private static function parties(
-        InvoiceSuiteDocumentBuilder $builder,
+        DOMElement $transaction,
         T_Layout $layout,
         T_Customer $customer,
+        T_Invoice $invoice,
     ): void {
-        $builder->setDocumentSellerName($layout->sellerName);
-        $builder->setDocumentSellerAddress(
-            newAddressLine1: $layout->sellerStreet,
-            newPostcode: $layout->sellerZip,
-            newCity: $layout->sellerCity,
-            newCountryId: $layout->sellerCountry,
-        );
-        if ($layout->sellerVatNumber !== null) {
-            $builder->addDocumentSellerTaxRegistration('VA', $layout->sellerVatNumber);
-        }
-        if ($layout->sellerTaxNumber !== null) {
-            $builder->addDocumentSellerTaxRegistration('FC', $layout->sellerTaxNumber);
-        }
-        if ($layout->sellerEmail !== null) {
-            $builder->setDocumentSellerCommunication('EM', $layout->sellerEmail);
-        }
-        if ($layout->sellerContact !== null || $layout->sellerPhone !== null || $layout->sellerEmail !== null) {
-            $builder->setDocumentSellerContact(
-                newPersonName: $layout->sellerContact,
-                newPhoneNumber: $layout->sellerPhone,
-                newEmailAddress: $layout->sellerEmail,
-            );
-        }
+        $agreement = self::element($transaction, 'ApplicableHeaderTradeAgreement');
+        self::optional($agreement, 'BuyerReference', $invoice->refNo ?? $customer->buyerReference);
 
-        $builder->setDocumentBuyerName($customer->name);
-        if ($customer->customerId !== null) {
-            $builder->setDocumentBuyerId($customer->customerId);
+        // Die Verkäufer- und Käuferanschriften werden direkt aus den Stammdaten übernommen.
+        $seller = self::element($agreement, 'SellerTradeParty');
+        self::element($seller, 'Name', $layout->sellerName);
+        if ($layout->sellerContact || $layout->sellerPhone || $layout->sellerEmail) {
+            $contact = self::element($seller, 'DefinedTradeContact');
+            self::optional($contact, 'PersonName', $layout->sellerContact);
+            if ($layout->sellerPhone) {
+                $phone = self::element($contact, 'TelephoneUniversalCommunication');
+                self::element($phone, 'CompleteNumber', $layout->sellerPhone);
+            }
+            if ($layout->sellerEmail) {
+                $email = self::element($contact, 'EmailURIUniversalCommunication');
+                self::element($email, 'URIID', $layout->sellerEmail);
+            }
         }
-        $builder->setDocumentBuyerAddress(
-            newAddressLine1: $customer->street,
-            newAddressLine2: $customer->addressExtra,
-            newPostcode: $customer->zip,
-            newCity: $customer->city,
-            newCountryId: $customer->country,
-        );
-        if ($customer->email !== null) {
-            $builder->setDocumentBuyerCommunication('EM', $customer->email);
+        self::address($seller, $layout->sellerStreet, null, $layout->sellerZip, $layout->sellerCity, $layout->sellerCountry);
+        self::electronicAddress($seller, $layout->sellerEmail);
+        self::taxRegistration($seller, 'VA', $layout->sellerVatNumber);
+        self::taxRegistration($seller, 'FC', $layout->sellerTaxNumber);
+
+        $buyer = self::element($agreement, 'BuyerTradeParty');
+        self::optional($buyer, 'ID', $customer->customerId);
+        self::element($buyer, 'Name', $customer->name);
+        self::address($buyer, $customer->street, $customer->addressExtra, $customer->zip, $customer->city, $customer->country);
+        self::electronicAddress($buyer, $customer->email);
+        self::taxRegistration($buyer, 'VA', $customer->vatNumber);
+    }
+
+    private static function address(
+        DOMElement $party,
+        string $street,
+        ?string $extra,
+        string $zip,
+        string $city,
+        string $country,
+    ): void {
+        $address = self::element($party, 'PostalTradeAddress');
+        self::element($address, 'PostcodeCode', $zip);
+        self::element($address, 'LineOne', $street);
+        self::optional($address, 'LineTwo', $extra);
+        self::element($address, 'CityName', $city);
+        self::element($address, 'CountryID', $country);
+    }
+
+    private static function electronicAddress(DOMElement $party, ?string $email): void
+    {
+        if ($email !== null && trim($email) !== '') {
+            $communication = self::element($party, 'URIUniversalCommunication');
+            self::element($communication, 'URIID', $email, ['schemeID' => 'EM']);
         }
-        if ($customer->vatNumber !== null) {
-            $builder->addDocumentBuyerTaxRegistration('VA', $customer->vatNumber);
+    }
+
+    private static function taxRegistration(DOMElement $party, string $scheme, ?string $number): void
+    {
+        if ($number !== null && trim($number) !== '') {
+            $tax = self::element($party, 'SpecifiedTaxRegistration');
+            self::element($tax, 'ID', $number, ['schemeID' => $scheme]);
         }
     }
 
     private static function settlement(
-        InvoiceSuiteDocumentBuilder $builder,
+        DOMElement $transaction,
         T_Layout $layout,
         T_Invoice $invoice,
         InvoiceTotals $totals,
     ): void {
-        // Steueraufschlüsselung und Zahlbetrag werden nicht im XML neu berechnet.
-        foreach ($totals->taxGroups as $rate => $group) {
-            $builder->addDocumentTax(
-                newTaxCategory: 'S',
-                newTaxType: 'VAT',
-                newBasisAmount: $group['net'] / 100,
-                newTaxAmount: $group['tax'] / 100,
-                newTaxPercent: $rate,
-            );
+        $settlement = self::element($transaction, 'ApplicableHeaderTradeSettlement');
+        // BT-83 ist der Verwendungszweck, nicht die Gläubiger-ID einer SEPA-Lastschrift.
+        self::element($settlement, 'PaymentReference', $invoice->invoiceId);
+        self::element($settlement, 'InvoiceCurrencyCode', $invoice->currency);
+        $payment = self::element($settlement, 'SpecifiedTradeSettlementPaymentMeans');
+        self::element($payment, 'TypeCode', $invoice->paymentMeansCode);
+        self::element($payment, 'Information', InvoiceTotals::paymentLabel($invoice));
+
+        if ($invoice->paymentMeansCode !== '10') {
+            $account = self::element($payment, 'PayeePartyCreditorFinancialAccount');
+            self::element($account, 'IBANID', $layout->iban);
+            self::element($account, 'AccountName', $layout->bankAccountHolder ?? $layout->sellerName);
+            if ($layout->bic !== null) {
+                $bank = self::element($payment, 'PayeeSpecifiedCreditorFinancialInstitution');
+                self::element($bank, 'BICID', $layout->bic);
+            }
         }
-        $bankTransfer = $invoice->paymentMeansCode !== '10';
-        $builder->setDocumentPaymentMean(
-            newTypeCode: $invoice->paymentMeansCode,
-            newName: InvoiceTotals::paymentLabel($invoice),
-            newPayeeIban: $bankTransfer ? $layout->iban : null,
-            newPayeeAccountName: $bankTransfer ? ($layout->bankAccountHolder ?? $layout->sellerName) : null,
-            newPayeeBic: $bankTransfer ? $layout->bic : null,
-        );
-        $builder->setDocumentPaymentCreditorReferenceID($invoice->invoiceId);
-        $builder->addDocumentPaymentTerm($invoice->paymentTerms, $totals->dueDate);
-        $builder->setDocumentSummation(
-            newNetAmount: $totals->net / 100,
-            newChargeTotalAmount: 0.0,
-            newDiscountTotalAmount: 0.0,
-            newTaxBasisAmount: $totals->net / 100,
-            newTaxTotalAmount: $totals->tax / 100,
-            newGrossAmount: $totals->gross / 100,
-            newDueAmount: $totals->gross / 100,
-            newPrepaidAmount: 0.0,
-        );
+
+        // Steuerbeträge und Gesamtsumme werden nicht erneut aus Gleitkommazahlen berechnet.
+        foreach ($totals->taxGroups as $rate => $group) {
+            $tax = self::element($settlement, 'ApplicableTradeTax');
+            self::element($tax, 'CalculatedAmount', self::amount($group['tax']));
+            self::element($tax, 'TypeCode', 'VAT');
+            self::element($tax, 'BasisAmount', self::amount($group['net']));
+            self::element($tax, 'CategoryCode', 'S');
+            self::element($tax, 'RateApplicablePercent', (string) $rate);
+        }
+        $terms = self::element($settlement, 'SpecifiedTradePaymentTerms');
+        self::optional($terms, 'Description', $invoice->paymentTerms);
+        self::date($terms, 'DueDateDateTime', $totals->dueDate);
+
+        $sum = self::element($settlement, 'SpecifiedTradeSettlementHeaderMonetarySummation');
+        self::element($sum, 'LineTotalAmount', self::amount($totals->net));
+        self::element($sum, 'TaxBasisTotalAmount', self::amount($totals->net));
+        self::element($sum, 'TaxTotalAmount', self::amount($totals->tax), ['currencyID' => $invoice->currency]);
+        self::element($sum, 'GrandTotalAmount', self::amount($totals->gross));
+        self::element($sum, 'DuePayableAmount', self::amount($totals->gross));
+    }
+
+    private static function date(DOMElement $parent, string $name, DateTimeImmutable $date): void
+    {
+        $container = self::element($parent, $name);
+        self::element($container, 'udt:DateTimeString', $date->format('Ymd'), ['format' => '102']);
+    }
+
+    private static function amount(int $cents): string
+    {
+        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+    }
+
+    private static function optional(DOMElement $parent, string $name, ?string $value): void
+    {
+        if ($value !== null && trim($value) !== '') {
+            self::element($parent, $name, $value);
+        }
+    }
+
+    private static function element(
+        DOMElement $parent,
+        string $name,
+        ?string $value = null,
+        array $attributes = [],
+    ): DOMElement {
+        $name = str_contains($name, ':') ? $name : 'ram:' . $name;
+        $namespace = match (strstr($name, ':', true)) {
+            'rsm' => self::NS_RSM,
+            'ram' => self::NS_RAM,
+            'udt' => self::NS_UDT,
+        };
+        $document = $parent->ownerDocument;
+        $element = $document->createElementNS($namespace, $name);
+        if ($value !== null) {
+            // Textknoten maskieren auch kaufmännische Zeichen wie & und < korrekt.
+            $element->appendChild($document->createTextNode($value));
+        }
+        foreach ($attributes as $key => $attributeValue) {
+            $element->setAttribute($key, $attributeValue);
+        }
+        $parent->appendChild($element);
+
+        return $element;
+    }
+
+    private static function validate(string $xml, string $invoiceId, bool $xrechnung): void
+    {
+        $profile = $xrechnung ? 'XRechnung CII' : 'ZUGFeRD EN 16931';
+        $schema = dirname(__DIR__, 2) . '/resources/xsd/' . ($xrechnung
+            ? 'xrechnung/CrossIndustryInvoice_100pD16B.xsd'
+            : 'factur-x/Factur-X_1.09.2_EN16931.xsd');
+        if (!is_file($schema) || !is_readable($schema)) {
+            throw new RuntimeException("Cannot read $profile XSD: $schema.");
+        }
+
+        // Erneut parsen, um auch die tatsächliche Serialisierung zu prüfen.
+        // Die unveränderten lokalen XSD-Dateien importieren nur lokale Schemata.
+        $document = new DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        libxml_clear_errors();
+        try {
+            if (!$document->loadXML($xml, LIBXML_NONET) || !$document->schemaValidate($schema)) {
+                $errors = array_map(
+                    static fn (\LibXMLError $error): string => "code {$error->code}, line {$error->line}",
+                    libxml_get_errors(),
+                );
+                throw new RuntimeException(
+                    "$profile XSD validation failed for invoice $invoiceId ($schema): "
+                    . ($errors ? implode('; ', $errors) : 'unknown XML error'),
+                );
+            }
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
     }
 
     /**
