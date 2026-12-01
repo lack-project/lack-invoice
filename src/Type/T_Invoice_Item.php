@@ -78,8 +78,6 @@ class T_Invoice_Item
      * Bei Kategorie S muss false stehen; XML enthält dann kein Befreiungsfeld.
      * Für andere Kategorien kann ein Befreiungsgrund erforderlich sein; diese
      * werden hier nicht unterstützt. § 14 Abs. 4 Nr. 8 UStG; BT-120.
-     *
-     * @var mixed
      */
     public string|false $vatExemptionReason = false;
 
