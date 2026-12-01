@@ -270,10 +270,12 @@ class InvoiceSheet
         // Zahlungshinweise links, Beträge rechts: wie bei der ursprünglichen Rechnung.
         $html = '<div class="summary"><table class="summary-layout"><tr><td class="summary-notes">';
         if (!$this->offer) {
-            $paymentNotice = $this->invoice->paymentMeansCode === '10'
+            $cashPayment = $this->invoice->paymentMeansCode === '10';
+            $paymentNotice = $cashPayment
                 ? 'Bitte zahlen Sie den Rechnungsbetrag bar bis zum '
                 : 'Bitte überweisen Sie den Rechnungsbetrag bis zum ';
-            $html .= '<p>' . self::escape($paymentNotice . $this->invoice->getDueDateRaw() . '.') . '</p>';
+            $notice = self::escape($paymentNotice . $this->invoice->getDueDateRaw() . '.');
+            $html .= '<p>' . ($cashPayment ? $notice : '<strong>' . $notice . '</strong>') . '</p>';
         }
         if ($this->invoice->notice !== null) {
             $html .= '<p>' . self::multiline($this->invoice->notice) . '</p>';
@@ -434,7 +436,8 @@ table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .page-header { position: fixed; top: -20mm; left: 0; right: 0; height: 15mm; font-size: 9pt; }
 .page-header td { vertical-align: top; }
 .header-logo { width: 55%; }
-.header-title { width: 45%; padding-left: 4mm; font-size: 22pt; line-height: 1.1; font-weight: normal; word-wrap: break-word; }
+.header-logo img { position: relative; left: -5mm; }
+.header-title { width: 45%; padding-left: 4mm; font-size: 32pt; line-height: 1.1; font-weight: normal; word-wrap: break-word; }
 .einvoice-label { font-size: 7pt; font-weight: normal; color: #777; line-height: 1.2; margin-top: 0.5mm; }
 .page-footer { position: fixed; bottom: -29mm; left: 0; right: 0; height: 24mm; border-top: 0.25mm solid #777; padding-top: 2mm; font-size: 7.5pt; }
 .page-footer td { width: 33.33%; vertical-align: top; word-wrap: break-word; padding: 0 1mm; }
@@ -481,6 +484,7 @@ h2 { font-size: 14pt; margin-top: 0; }
 .grand-total td { background: #e6e6e6; font-weight: bold; font-size: 10.5pt; border-top: 0.25mm solid #555; padding-top: 2mm; padding-bottom: 2mm; }
 .summary p { margin: 2mm 0 0; word-wrap: break-word; }
 .exclamation { border: 0.25mm solid #888; background: #eee; padding: 2mm; margin: 5mm 8mm 0; font-weight: bold; text-align: center; }
+.attachment { padding-top: 5mm; }
 .attachment p { word-wrap: break-word; }
 .page-end { font-size: 1pt; height: 1pt; line-height: 1pt; margin: 0; padding: 0; }
 CSS;
