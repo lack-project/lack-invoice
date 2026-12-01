@@ -1,6 +1,10 @@
 invoiceId: X-10001
 invoiceDate: "01.12.2026"
 dueDate: "+14 days"
+notice: |
+  Vielen Dank für die gute Zusammenarbeit.
+  Bei Fragen zu einzelnen Leistungen stehen wir Ihnen gerne zur Verfügung.
+paymentTerms: "Zahlbar ohne Abzug."
 items:
   - title: Standardprogrammierung
     desc: Einrichtung und technische Optimierung
@@ -15,6 +19,89 @@ items:
     periodEnd: "12.2027"
   - title: Website-Betreuung
     unit_price_net: 149.00
+  - title: Technische Wartung
+    desc: |-
+      Aktualisierung der Website-Komponenten.
+      Prüfung der eingesetzten Erweiterungen.
+    unit_price_net: 89.00
+  - title: Suchmaschinenoptimierung
+    desc: |-
+      Überprüfung der Seitentitel und Meta-Beschreibungen.
+      Optimierung der internen Verlinkung.
+    unit_price_net: 150.00
+  - title: Redaktionelle Pflege
+    desc: |-
+      Einpflegen und Formatieren neuer Texte.
+      Abgleich der Inhalte mit dem freigegebenen Stand.
+    unit_price_net: 120.00
+  - title: Bildoptimierung
+    desc: |-
+      Aufbereitung der gelieferten Bilddateien.
+      Komprimierung und Anpassung der Bildgrößen.
+    unit_price_net: 65.00
+    deliveryDate: "09.11.2026"
+  - title: Analyse der Website
+    desc: |-
+      Kontrolle der Erreichbarkeit und Ladezeiten.
+      Zusammenstellung der technischen Empfehlungen.
+    unit_price_net: 95.00
+  - title: Einrichtung Kontaktformular
+    desc: |-
+      Konfiguration und Funktionsprüfung des Formulars.
+      Anpassung der Benachrichtigungseinstellungen.
+    unit_price_net: 180.00
+    deliveryDate: "12.11.2026"
+  - title: Domainverwaltung Jahrespauschale
+    desc: |-
+      Verwaltung der vereinbarten Domain.
+      Überwachung der Verlängerungsfristen.
+    unit_price_net: 35.00
+    periodStart: "01.2027"
+    periodEnd: "12.2027"
+  - title: Datensicherung
+    desc: |-
+      Überprüfung der automatischen Sicherungen.
+      Kontrolle der Wiederherstellungsmöglichkeiten.
+    unit_price_net: 49.00
+  - title: Kampagnenbetreuung
+    desc: |-
+      Auswertung der laufenden Online-Kampagnen.
+      Anpassung der vereinbarten Anzeigeneinstellungen.
+    unit_price_net: 199.00
+  - title: Layout-Anpassung
+    desc: |-
+      Überarbeitung der Darstellung auf mobilen Geräten.
+      Abstimmung der Abstände und Typografie.
+    unit_price_net: 160.00
+    deliveryDate: "20.11.2026"
+  - title: Barrierefreiheit
+    desc: |-
+      Prüfung der Überschriftenstruktur und Kontraste.
+      Ergänzung von Alternativtexten für neue Bilder.
+    unit_price_net: 110.00
+  - title: Beratung und Abstimmung
+    desc: |-
+      Besprechung der nächsten Maßnahmen.
+      Zusammenfassung der vereinbarten Arbeitsschritte.
+    unit_price_net: 85.00
+    deliveryDate: "25.11.2026"
+  - title: Hosting zusätzlicher Website
+    desc: |-
+      Betrieb der zweiten Website inklusive Monitoring.
+      Jährlich vereinbarter Leistungszeitraum.
+    unit_price_net: 180.00
+    periodStart: "01.2027"
+    periodEnd: "12.2027"
+  - title: Monatlicher Leistungsbericht
+    desc: |-
+      Dokumentation der durchgeführten Pflegearbeiten.
+      Zusammenfassung der technischen Änderungen.
+    unit_price_net: 75.00
 attachments:
   - |
     Ergänzende Informationen zur Leistung.
+
+    Die Anlage dient als Beispiel für zusätzliche Erläuterungen zu einer
+    mehrseitigen Rechnung. Sie enthält keine weiteren berechneten Positionen.
+
+    Ansprechpartner für Rückfragen ist die Buchhaltung.

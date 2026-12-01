@@ -19,7 +19,7 @@ class InvoiceSheet
     private const SIDE_MARGIN_MM = 18;
 
     private InvoiceTotals $totals;
-    private string $logo = '';
+    private string $logoHtml = '';
 
     /**
      * Erstellt den HTML-basierten Renderer für eine Rechnung oder ein Angebot.
@@ -42,7 +42,7 @@ class InvoiceSheet
         private bool $offer = false,
     ) {
         $this->totals = $totals ?? new InvoiceTotals($layout, $customer, $invoice, $offer);
-        $this->logo = $this->loadLogo($layout->logoUrl);
+        $this->logoHtml = $this->loadLogoHtml($layout->logoUrl);
     }
 
     /**
@@ -181,12 +181,14 @@ class InvoiceSheet
 
     private function page(array $page): string
     {
-        $html = $page['number'] === 1 ? $this->addressAndDetails() : '';
-        $html .= '<table class="positions"><colgroup><col style="width:6%"><col style="width:44%">'
-            . '<col style="width:8%"><col style="width:14%"><col style="width:12%">'
-            . '<col style="width:16%"></colgroup><thead><tr><th>Pos.</th><th>Bezeichnung</th>'
-            . '<th class="right">USt</th><th class="right">Einzelpreis</th><th class="right">Menge</th>'
-            . '<th class="right">Gesamt</th></tr></thead><tbody>';
+        $html = $page['number'] === 1 ? $this->addressAndDetails()
+            : '<div class="continuation right">' . self::escape($this->documentTitle() . ' ' . $this->invoice->invoiceId)
+                . '</div>';
+        // Dompdf bestimmt die Spaltenbreiten anhand der Zellen, nicht anhand von colgroup.
+        $html .= '<table class="positions"><thead><tr><th class="col-pos">Pos.</th>'
+            . '<th class="col-description">Bezeichnung</th><th class="col-vat right">USt</th>'
+            . '<th class="col-price right">Einzelpreis</th><th class="col-quantity right">Menge</th>'
+            . '<th class="col-total right">Gesamt</th></tr></thead><tbody>';
         if ($page['number'] > 1) {
             $html .= $this->carryRow('Übertrag', $page['carry']);
         }
@@ -231,20 +233,33 @@ class InvoiceSheet
 
     private function summary(): string
     {
-        $html = '<div class="summary"><table class="totals"><tr><td>Summe Netto</td><td class="right">'
-            . self::money($this->totals->net) . ' EUR</td></tr>';
-        foreach ($this->totals->taxGroups as $rate => $group) {
-            $html .= '<tr><td>zzgl. ' . $rate . '% USt.</td><td class="right">' . self::money($group['tax']) . ' EUR</td></tr>';
+        // Zahlungshinweise links, Beträge rechts: wie bei der ursprünglichen Rechnung.
+        $html = '<div class="summary"><table class="summary-layout"><tr><td class="summary-notes">';
+        if (!$this->offer) {
+            $paymentNotice = $this->invoice->paymentMeansCode === '10'
+                ? 'Bitte zahlen Sie den Rechnungsbetrag bar bis zum '
+                : 'Bitte überweisen Sie den Rechnungsbetrag bis zum ';
+            $html .= '<p>' . self::escape($paymentNotice . $this->invoice->getDueDateRaw() . '.') . '</p>';
         }
-        $html .= '<tr class="grand-total"><td>' . ($this->offer ? 'Summe' : 'Rechnungsbetrag')
-            . '</td><td class="right">' . self::money($this->totals->gross) . ' EUR</td></tr></table>';
-
         if ($this->invoice->notice !== null) {
             $html .= '<p>' . self::multiline($this->invoice->notice) . '</p>';
         }
         if (!$this->offer && $this->invoice->paymentTerms !== null) {
             $html .= '<p>' . self::multiline($this->invoice->paymentTerms) . '</p>';
         }
+
+        // Die Summen verwenden weiterhin ausschließlich die zentrale Cent-Berechnung.
+        $html .= '</td><td class="summary-amounts"><table class="totals"><tr>'
+            . '<td class="total-label">Summe Netto</td><td class="total-value right">'
+            . self::money($this->totals->net) . ' EUR</td></tr>';
+        foreach ($this->totals->taxGroups as $rate => $group) {
+            $html .= '<tr><td>zzgl. ' . $rate . '% USt.</td><td class="right">' . self::money($group['tax']) . ' EUR</td></tr>';
+        }
+        $html .= '<tr class="grand-total"><td>' . ($this->offer ? 'Summe' : 'Rechnungsbetrag')
+            . '</td><td class="right">' . self::money($this->totals->gross)
+            . ' EUR</td></tr></table></td></tr></table>';
+
+        // Die bisherige optionale Hinweisbox bleibt unterhalb des Summenblocks erhalten.
         if (!$this->offer && $this->layout->exclamationText !== null) {
             $html .= '<div class="exclamation">' . self::multiline($this->layout->exclamationText) . '</div>';
         }
@@ -260,7 +275,6 @@ class InvoiceSheet
         $address = [$this->customer->name, $this->customer->addressExtra, $this->customer->street,
             $this->customer->zip . ' ' . $this->customer->city, 'Deutschland'];
         $details = [
-            ($this->offer ? 'AngebotsNr:' : 'RechnungsNr:') => $this->invoice->invoiceId,
             'Kunden-Id:' => $this->customer->customerId,
             'Kdn. Referenz:' => $this->invoice->refNo ?? $this->customer->buyerReference,
             'Datum:' => $this->invoice->invoiceDate,
@@ -273,7 +287,15 @@ class InvoiceSheet
 
         $html = '<table class="document-details"><tr><td class="address"><div class="sender">'
             . self::escape($sender) . '</div>' . self::multiline(implode("\n", array_filter($address)))
-            . '</td><td class="details"><h1>' . self::escape($this->documentTitle()) . '</h1><table>';
+            . '</td><td class="details"><table class="details-table">';
+
+        // Die Dokumentnummer bleibt auf der ersten Seite der zentrale Bezugspunkt.
+        $html .= '<tr class="document-number"><td class="detail-label">'
+            . ($this->offer ? 'AngebotsNr:' : 'RechnungsNr:') . '</td><td class="detail-value"><strong>'
+            . self::escape($this->invoice->invoiceId) . '</strong></td></tr>';
+        if (!$this->offer) {
+            $html .= '<tr class="payment-reference"><td colspan="2">Bitte bei Zahlungen oder Rückfragen immer angeben.</td></tr>';
+        }
         foreach ($details as $label => $value) {
             if ($value !== null && $value !== '') {
                 $html .= '<tr><td>' . self::escape($label) . '</td><td><strong>' . self::escape($value) . '</strong></td></tr>';
@@ -293,32 +315,38 @@ class InvoiceSheet
 
     private function header(): string
     {
-        $logo = $this->logo === '' ? '<strong>' . self::escape($this->layout->sellerName) . '</strong>'
-            : '<img src="' . $this->logo . '" alt="" style="max-width:45mm;max-height:14mm">';
-        return '<header><table><tr><td>' . $logo . '</td><td class="right">'
-            . self::escape($this->documentTitle() . ' ' . $this->invoice->invoiceId) . '</td></tr></table></header>';
+        $logo = $this->logoHtml === '' ? '<strong>' . self::escape($this->layout->sellerName) . '</strong>'
+            : $this->logoHtml;
+
+        return '<div class="page-header"><table><tr><td class="header-logo">' . $logo
+            . '</td><td class="header-title">' . self::escape($this->documentTitle())
+            . '</td></tr></table></div>';
     }
 
     private function footer(): string
     {
         $columns = [
             [$this->layout->sellerName, $this->layout->sellerStreet,
-                $this->layout->sellerZip . ' ' . $this->layout->sellerCity, $this->layout->footer1],
+                $this->layout->sellerZip . ' ' . $this->layout->sellerCity, $this->layout->sellerPhone,
+                $this->layout->footer1],
             [$this->layout->sellerVatNumber ? 'USt-IdNr.: ' . $this->layout->sellerVatNumber : null,
                 $this->layout->sellerTaxNumber ? 'Steuernr.: ' . $this->layout->sellerTaxNumber : null,
-                $this->layout->sellerEmail, $this->layout->sellerPhone, $this->layout->footer2],
-            [$this->layout->bankAccountHolder, $this->layout->iban ? 'IBAN: ' . $this->layout->iban : null,
-                $this->layout->bic ? 'BIC: ' . $this->layout->bic : null, $this->layout->footer3],
+                $this->layout->sellerEmail, $this->layout->footer2],
+            [$this->layout->footer3, $this->layout->bankAccountHolder,
+                $this->layout->iban ? 'IBAN: ' . $this->layout->iban : null,
+                $this->layout->bic ? 'BIC: ' . $this->layout->bic : null],
         ];
-        $html = '<footer><table><tr>';
-        foreach ($columns as $column) {
-            $html .= '<td>' . self::multiline(implode("\n", array_filter($column))) . '</td>';
+        $classes = ['footer-left', 'footer-center', 'footer-right'];
+        $html = '<div class="page-footer"><table><tr>';
+        foreach ($columns as $index => $column) {
+            $html .= '<td class="' . $classes[$index] . '">'
+                . self::multiline(implode("\n", array_filter($column))) . '</td>';
         }
 
-        return $html . '</tr></table></footer>';
+        return $html . '</tr></table></div>';
     }
 
-    private function loadLogo(string $path): string
+    private function loadLogoHtml(string $path): string
     {
         if ($path === '') {
             return '';
@@ -336,7 +364,14 @@ class InvoiceSheet
             throw new RuntimeException("Cannot read invoice logo contents: $path.");
         }
 
-        return 'data:' . $image['mime'] . ';base64,' . base64_encode($bytes);
+        // Explizite physische Maße statt ausschließlich max-width/max-height;
+        // das Seitenverhältnis des Original-Logos bleibt dabei erhalten.
+        $width = min(30.0, 12.0 * $image[0] / $image[1]);
+        $height = $width * $image[1] / $image[0];
+        $size = sprintf('width:%.3Fmm;height:%.3Fmm', $width, $height);
+
+        return '<img src="data:' . $image['mime'] . ';base64,' . base64_encode($bytes)
+            . '" alt="" style="' . $size . '">';
     }
 
     private static function escape(string $value): string
@@ -357,38 +392,59 @@ class InvoiceSheet
     private static function styles(): string
     {
         return <<<'CSS'
-@page { size: A4; margin: 28mm 18mm 42mm; }
-html, body { margin: 0; padding: 0; font-family: "DejaVu Sans", sans-serif; font-size: 10pt; color: #222; }
-header { position: fixed; top: -23mm; height: 17mm; left: 0; right: 0; font-size: 9pt; }
-footer { position: fixed; bottom: -34mm; height: 29mm; left: 0; right: 0; border-top: 0.25mm solid #777; font-size: 7.5pt; padding-top: 2mm; }
+@page { size: A4; margin: 30mm 18mm 42mm 18mm; }
+/* Nicht html zurücksetzen: Dompdf übernimmt @page in den Style des Root-Frames. */
+body { margin: 0; padding: 0; font-family: "DejaVu Sans", sans-serif; font-size: 10pt; color: #222; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-header td, footer td { vertical-align: top; }
-footer td { width: 33.33%; word-wrap: break-word; padding-right: 1.5mm; }
+.page-header { position: fixed; top: -20mm; left: 0; right: 0; height: 15mm; font-size: 9pt; }
+.page-header td { vertical-align: top; }
+.header-logo { width: 55%; }
+.header-title { width: 45%; padding-left: 4mm; font-size: 22pt; line-height: 1.1; font-weight: normal; word-wrap: break-word; }
+.page-footer { position: fixed; bottom: -29mm; left: 0; right: 0; height: 24mm; border-top: 0.25mm solid #777; padding-top: 2mm; font-size: 7.5pt; }
+.page-footer td { width: 33.33%; vertical-align: top; word-wrap: break-word; padding: 0 1mm; }
+.page-footer .footer-left { text-align: left; padding-left: 0; }
+.page-footer .footer-center { text-align: center; }
+.page-footer .footer-right { text-align: right; padding-right: 0; }
 .right { text-align: right; }
 .new-page { page-break-before: always; }
-.document-details { margin: 10mm 0 7mm; }
-.address { vertical-align: top; width: 50%; padding-top: 8mm; font-size: 11pt; }
-.sender { font-size: 7pt; font-style: italic; margin-bottom: 3mm; }
-.details { vertical-align: top; padding-left: 4mm; font-size: 9pt; }
-.details td { padding: 1mm 0; width: 50%; word-wrap: break-word; }
-h1 { margin: 0 0 4mm; font-size: 20pt; line-height: 1.1; word-wrap: break-word; }
+.continuation { font-size: 9pt; margin-bottom: 3mm; }
+.document-details { margin: 8mm 0 10mm; }
+.address { vertical-align: top; width: 55%; padding-top: 12mm; font-size: 11pt; font-weight: bold; }
+.sender { font-size: 7pt; font-style: italic; font-weight: normal; margin-bottom: 3mm; }
+.details { vertical-align: top; width: 45%; height: 50mm; padding-left: 4mm; font-size: 9pt; }
+.details-table td { vertical-align: top; padding: 1mm 0.8mm; word-wrap: break-word; }
+.details-table .detail-label { width: 44%; }
+.details-table .detail-value { width: 56%; }
+.document-number td { background: #e6e6e6; font-weight: bold; vertical-align: middle; padding-top: 2mm; }
+.document-number strong { font-size: 12pt; }
+.payment-reference td { background: #e6e6e6; font-size: 8pt; padding-bottom: 2mm; }
 h2 { font-size: 14pt; margin-top: 0; }
 .positions thead { display: table-header-group; }
 .positions th { font-size: 8.5pt; text-align: left; border-bottom: 0.25mm solid #555; padding: 1.5mm 0.6mm; }
 .positions th.right { text-align: right; }
-.positions td { vertical-align: top; font-size: 9pt; word-wrap: break-word; padding: 2mm 0.6mm; }
+.positions .col-pos { width: 5%; }
+.positions .col-description { width: 49%; }
+.positions .col-vat { width: 7%; }
+.positions .col-price { width: 14%; }
+.positions .col-quantity { width: 11%; }
+.positions .col-total { width: 14%; }
+.positions td { vertical-align: top; font-size: 9pt; word-wrap: break-word; padding: 2.5mm 0.6mm; }
 .positions .item { page-break-inside: avoid; border-bottom: 0.15mm solid #ddd; }
 .positions strong { font-size: 11pt; }
 .positions td.right strong { font-size: 9pt; }
 .description { font-size: 10pt; font-weight: normal; margin-top: 0.6mm; }
 .period { font-size: 8pt; color: #666; margin-top: 0.6mm; }
 .carry td { border-top: 0.25mm solid #555; border-bottom: 0.25mm solid #555; font-style: italic; }
-.summary { margin-top: 3mm; }
-.totals { width: 58%; margin-left: 42%; page-break-inside: avoid; }
-.totals td { padding: 1.5mm; font-size: 10pt; }
-.grand-total td { background: #e6e6e6; font-weight: bold; border-top: 0.25mm solid #555; }
-.summary p { margin: 3mm 0 0; word-wrap: break-word; }
-.exclamation { border: 0.25mm solid #888; background: #eee; padding: 2mm; margin-top: 4mm; font-weight: bold; text-align: center; }
+.summary { margin-top: 4mm; }
+.summary-notes { width: 52%; vertical-align: bottom; padding-right: 4mm; font-size: 9pt; }
+.summary-amounts { width: 48%; vertical-align: bottom; }
+.totals { page-break-inside: avoid; border-top: 0.25mm solid #777; }
+.totals td { padding: 1.2mm 0.8mm; font-size: 10pt; }
+.totals .total-label { width: 53%; }
+.totals .total-value { width: 47%; }
+.grand-total td { background: #e6e6e6; font-weight: bold; font-size: 10.5pt; border-top: 0.25mm solid #555; padding-top: 2mm; padding-bottom: 2mm; }
+.summary p { margin: 2mm 0 0; word-wrap: break-word; }
+.exclamation { border: 0.25mm solid #888; background: #eee; padding: 2mm; margin: 5mm 8mm 0; font-weight: bold; text-align: center; }
 .attachment p { word-wrap: break-word; }
 .page-end { font-size: 1pt; height: 1pt; line-height: 1pt; margin: 0; padding: 0; }
 CSS;

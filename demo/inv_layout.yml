@@ -9,6 +9,9 @@ sellerContact: Buchhaltung
 sellerPhone: "+49 123 456789"
 sellerEmail: billing@example.com
 iban: DE02120300000000202051
-footer1: ""
-footer2: ""
+footer1: "Geschäftsführung: Max Muster"
+footer2: "Handelsregister: HRB 12345"
 footer3: Musterbank
+bic: BYLADEM1001
+exclamationText: |
+  Bitte geben Sie bei Rückfragen an unsere Buchhaltung immer die Rechnungsnummer an.
