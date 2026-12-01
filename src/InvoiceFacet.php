@@ -2,6 +2,9 @@
 
 namespace Lack\Invoice;
 
+use InvalidArgumentException;
+use Lack\Invoice\EInvoice\EInvoiceGenerator;
+use Lack\Invoice\Helper\InvoiceTotals;
 use Lack\Invoice\Sheet\InvoiceSheet;
 use Lack\Invoice\Type\T_Customer;
 use Lack\Invoice\Type\T_Invoice;
@@ -10,44 +13,64 @@ use Phore\FileSystem\PhoreFile;
 
 class InvoiceFacet
 {
-
+    /**
+     * Verbindet die Layout-/Verkäuferkonfiguration mit Kunden und Rechnungsdaten.
+     *
+     * @param T_Layout $layout Stammdaten des Verkäufers und PDF-Gestaltung.
+     * @param T_Customer $customer Strukturierte Empfängerdaten.
+     * @param T_Invoice $invoice Rechnungsdaten inklusive Leistungspositionen.
+     * @see T_Invoice
+     * Beispiel: new InvoiceFacet($layout, $customer, $invoice).
+     */
     public function __construct(
         public T_Layout $layout,
         public T_Customer $customer,
-        public T_Invoice $invoice
-    ){}
-
-
-    public function generate(PhoreFile $outFile = null) {
-        $p = new InvoiceSheet($this->layout, $this->customer, $this->invoice);
-        $p->setHeaderImage($this->layout->logoUrl, 30, 10);
-        $p->printBorders = false;
-        $p->SetFont("Arial");
-        $p->AddPage();
-        $p->printAddress();
-        $p->printInvoiceHeader();
-
-        $p->printItemHeader();
-        $total = 0.;
-        foreach ($this->invoice->items as $item) {
-            $total += $item->unit_price_net * $item->quantity;
-            $p->printItemLine($item->title, $item->unit_price_net, $item->quantity, $item->desc, $total);
-        }
-
-        $p->printTotals($total, 19);
-
-        if ($this->layout->exclamationText !== null) {
-            $p->printExclamationBox($this->layout->exclamationText);
-        }
-
-        if ($this->invoice->attachment !== "") {
-            $p->AddPage();
-            $p->printAttachment($this->invoice->attachment);
-        }
-
-        if ($outFile !== null)
-            return $p->Output("F", $outFile, true);
-        return $p->Output("S","", true);
+        public T_Invoice $invoice,
+    ) {
     }
 
+    /**
+     * Erzeugt eine PDF-Rechnung, ein hybrides ZUGFeRD-PDF oder XRechnung-XML.
+     *
+     * @param PhoreFile|null $outFile Optionales Ausgabeziel. Bei null werden die
+     *        erzeugten Daten zurückgegeben. Bei einem Ziel wird dieses ersetzt.
+     * @param string $format 'pdf' (Standard), 'zugferd' (EN 16931 als PDF/A-3
+     *        mit XML), 'xrechnung' (CII-XML). Die elektronischen Formate
+     *        verwenden PHP DOM und die mitgelieferten lokalen XSD-Dateien;
+     *        keine zusätzliche Composer-Bibliothek nötig.
+     * @return string Dokumentbytes bzw. leerer String bei Dateiausgabe.
+     * @throws InvalidArgumentException Bei ungültigem Format oder Pflichtdaten.
+     * @throws \RuntimeException Bei Rendering- oder XML-Erzeugungsfehlern.
+     * @see \Lack\Invoice\Type\T_Invoice_Item Leistungsdaten werden auf Positionsebene aufgelöst.
+     * Beispiel: $pdf = $facet->generate(format: 'zugferd');
+     */
+    public function generate(?PhoreFile $outFile = null, string $format = 'pdf'): string
+    {
+        if (!in_array($format, ['pdf', 'zugferd', 'xrechnung'], true)) {
+            throw new InvalidArgumentException("Unsupported invoice format: $format.");
+        }
+        $totals = new InvoiceTotals($this->layout, $this->customer, $this->invoice);
+        $xml = $format === 'pdf' ? null : EInvoiceGenerator::generate(
+            $this->layout,
+            $this->customer,
+            $this->invoice,
+            $totals,
+            $format === 'xrechnung',
+        );
+
+        // Das strukturierte XML wird nur bei ZUGFeRD an den PDF-Renderer übergeben.
+        $content = $format === 'xrechnung' ? $xml : (new InvoiceSheet(
+            $this->layout,
+            $this->customer,
+            $this->invoice,
+            $totals,
+        ))->render($xml);
+
+        if ($outFile !== null) {
+            $outFile->set_contents($content);
+            return '';
+        }
+
+        return $content;
+    }
 }

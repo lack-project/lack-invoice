@@ -1,7 +1,8 @@
+# Fiktive Beispieldaten.
 customerId: K001
-address: |
-  Company
-  Name
-  Street 1
-  D-12345 City
-  
+name: Musterkunde GmbH
+street: Musterstraße 2
+zip: "01234"
+city: Musterstadt
+email: buchhaltung@example.com
+buyerReference: BEST-001
