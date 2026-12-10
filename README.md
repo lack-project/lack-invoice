@@ -129,12 +129,22 @@ ableitbar. Die tatsächliche steuerliche Behandlung und der Leistungszeitraum
 müssen dem zugrunde liegenden Vertrag entsprechen (UStG § 14 Abs. 4,
 UStDV § 31 Abs. 4, UStAE 14.5 und 14.8).
 
+Preisnachlässe innerhalb einer Rechnung sind als negative Menge bei
+nichtnegativem Netto-Einzelpreis anzugeben (EN 16931 BT-129, BT-146,
+BR-27). Beispiel: `quantity: -1`, `unit_price_net: 10.00` ergibt
+-10,00 EUR Positionsnetto. Die Umsatzsteuer muss zur rabattierten
+Leistung passen; bei mehreren Steuersätzen den Abzug entsprechend
+aufteilen. Negative Einzelpreise und Mengen von null werden abgelehnt;
+PDF und CII-XML übernehmen dieselben Vorzeichen ohne Umwandlung.
+Siehe [XRechnung-FAQ](https://xeinkauf.de/xrechnung/faq/).
+
 Standardwerte: EUR, 19 % USt., Kategorie S, Einheit LS (Pauschale),
 Menge 1, keine Steuerbefreiung, Deutschland und SEPA-Überweisung.
 Weitere unterstützte Einheiten und Zahlungsarten stehen in den
 jeweiligen Feldkommentaren. Der Generator unterstützt 7 % und 19 %
 für inländische steuerpflichtige Leistungen, nicht steuerfreie Umsätze,
-Reverse Charge, Lastschrift, Gutschriften oder Schlussrechnungen.
+Reverse Charge, Lastschrift, separate Gutschriftbelege oder
+Schlussrechnungen.
 
 ## 4. Seitenumbrüche und Anlagen
 

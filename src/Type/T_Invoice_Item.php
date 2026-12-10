@@ -37,19 +37,22 @@ class T_Invoice_Item
     /**
      * Pflichtfeld: Netto-Einzelpreis in EUR, nicht negativ, maximal zwei
      * Nachkommastellen, Dezimalpunkt, ohne Währungssymbol. Beispiel: 149.90.
-     * Nicht den Bruttobetrag eintragen. Positionsnetto = Preis × Menge,
-     * auf Cent gerundet. Höchstwert 999999999.99. § 14 Abs. 4 Nr. 7 UStG; EN 16931: BT-146.
+     * Nicht den Bruttobetrag eintragen. Negative Einzelpreise sind unzulässig
+     * (EN 16931: BT-146, BR-27); für Abzüge negative quantity verwenden.
+     * Positionsnetto = Preis × Menge, auf Cent gerundet.
+     * Höchstwert 999999999.99. § 14 Abs. 4 Nr. 7 UStG.
      *
      * @var float
      */
     public float $unit_price_net;
 
     /**
-     * Abgerechnete Menge mit maximal zwei Nachkommastellen. Negative Mengen sind
-     * für Abzugspositionen zulässig, z. B. -1 Stück (C62) bei 10 EUR Netto-Einzelpreis
-     * für einen Positionsbetrag von -10 EUR netto.
-     * Standard 1, Höchstwert 999999999.99. Beispiel: 7.5 Stunden mit unitCode HUR. Bei Pauschale LS
-     * in der Regel 1. § 14 Abs. 4 Nr. 5 UStG; EN 16931: BT-129.
+     * Abgerechnete Menge ungleich null, maximal zwei Nachkommastellen.
+     * Negative Mengen sind für Abzugspositionen zulässig, z. B. -1 Stück
+     * (C62) bei unit_price_net 10.00 für -10 EUR Positionsnetto (BT-131).
+     * Standard 1, maximaler Absolutwert 999999999.99. Beispiel: 7.5 Stunden
+     * mit unitCode HUR. Bei Pauschale LS in der Regel 1.
+     * § 14 Abs. 4 Nr. 5 UStG; EN 16931: BT-129.
      *
      * @var float
      */
